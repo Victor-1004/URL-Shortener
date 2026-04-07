@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/rand"
 	"time"
@@ -18,6 +19,11 @@ type URLService struct {
 	repo   *repository.URLRepository
 	cache  *redis.Client
 	logger *zap.Logger
+}
+
+type URLCache struct {
+	OriginalURL string    `json:"original_url"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 func NewURLService(config *config.AppConfig, repo *repository.URLRepository, cache *redis.Client, logger *zap.Logger) *URLService {
@@ -66,7 +72,11 @@ func (s *URLService) CreateShortURL(original string) (string, error) {
 	if err := s.repo.Create(url); err != nil {
 		return "", err
 	}
-	s.cache.Set(ctx, key, original, 3*time.Hour)
+	urlJson, err := json.Marshal(URLCache{
+		OriginalURL: original,
+		ExpiresAt:   url.ExpiresAt,
+	})
+	s.cache.Set(ctx, key, urlJson, 3*time.Hour)
 	return s.config.URLPrefix + "/" + shortCode, nil
 }
 
@@ -76,7 +86,15 @@ func (s *URLService) GetOriginalURL(shortCode string) (*entity.URL, error) {
 	val, err := s.cache.Get(ctx, key).Result()
 	if err == nil {
 		s.repo.IncrementClicksByCode(shortCode)
-		return &entity.URL{OriginalURL: val}, nil
+		urlFromJson := &URLCache{}
+		if err := json.Unmarshal([]byte(val), urlFromJson); err != nil {
+			return nil, err
+		}
+		if urlFromJson.ExpiresAt.Before(time.Now()) {
+			s.cache.Del(ctx, key)
+			return nil, errors.New("URL has expired")
+		}
+		return &entity.URL{OriginalURL: urlFromJson.OriginalURL, ExpiresAt: urlFromJson.ExpiresAt}, nil
 	}
 	url, err := s.repo.GetByShortCode(shortCode)
 	if err != nil {
@@ -92,7 +110,11 @@ func (s *URLService) GetOriginalURL(shortCode string) (*entity.URL, error) {
 	if url.IsExpired() {
 		return nil, errors.New("URL has expired")
 	}
-	s.cache.Set(context.Background(), key, url.OriginalURL, 3*time.Hour)
+	urlJson, err := json.Marshal(URLCache{
+		OriginalURL: url.OriginalURL,
+		ExpiresAt:   url.ExpiresAt,
+	})
+	s.cache.Set(context.Background(), key, urlJson, 3*time.Hour)
 	s.repo.IncrementClicksByCode(shortCode)
 	return url, nil
 }
