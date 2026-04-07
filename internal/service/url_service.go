@@ -66,7 +66,7 @@ func (s *URLService) CreateShortURL(original string) (string, error) {
 	if err := s.repo.Create(url); err != nil {
 		return "", err
 	}
-	s.cache.Set(ctx, key, original, 1*time.Hour)
+	s.cache.Set(ctx, key, original, 3*time.Hour)
 	return s.config.URLPrefix + "/" + shortCode, nil
 }
 
@@ -92,7 +92,7 @@ func (s *URLService) GetOriginalURL(shortCode string) (*entity.URL, error) {
 	if url.IsExpired() {
 		return nil, errors.New("URL has expired")
 	}
-	s.cache.Set(context.Background(), key, url.OriginalURL, 1*time.Hour)
+	s.cache.Set(context.Background(), key, url.OriginalURL, 3*time.Hour)
 	s.repo.IncrementClicksByCode(shortCode)
 	return url, nil
 }

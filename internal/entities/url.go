@@ -21,7 +21,7 @@ func NewURL(originalURL, shortCode string) *URL {
 		ID:          uuid.New(),
 		OriginalURL: originalURL,
 		ShortCode:   shortCode,
-		ExpiresAt:   time.Now().Add(24 * time.Hour),
+		ExpiresAt:   time.Now().Add(3 * time.Hour),
 	}
 }
 
